@@ -1,0 +1,63 @@
+[package]
+name = "conchy-play"
+version = "0.1.0"
+edition = "2024"
+description = "Fast, lightweight media player for Conchy OS"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/conchy-os/conchy-play"
+
+[dependencies]
+# Дизайн-система Conchy. Ревизия GPUI обязана совпадать с conchy-shell.
+ui = { path = "../conchy-shell/crates/ui" }
+assets = { path = "../conchy-shell/crates/assets" }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "347f171a3fd00a3b672382d78348b37bd969d17c", features = ["wayland"] }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "347f171a3fd00a3b672382d78348b37bd969d17c", features = ["wayland"] }
+
+anyhow = "1"
+futures = "0.3"
+kdl = "4.7"
+serde_json = "1"
+inotify = { version = "0.11", default-features = false }
+
+# Движок: разбор файлов и декодирование на Rust, без FFmpeg.
+rpv-core = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-mkv = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-mp4 = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-vkvideo = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-h264sw = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-hevcsw = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-vp9sw = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-av1sw = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-aac = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-ac3 = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-dts = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-truehd = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-flac = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-opus = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-vorbis = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-mp3 = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-pcm = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+rpv-alac = { git = "https://github.com/conchy-os/rpv", rev = "c64b72d0836782e1f67139f0250fa27e7a96aa37" }
+# Ревизия обязана совпадать с rpv.
+ash = { git = "https://github.com/ash-rs/ash", rev = "8844f6b4eefb16d08cd73c8f3d340e1ac12deb16", default-features = false, features = ["loaded", "debug", "std"] }
+
+# Видео — отдельная поверхность Wayland под интерфейсом.
+raw-window-handle = "0.6"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+libc = "0.2"
+# Звук: протокол PulseAudio на чистом Rust, его понимает и PipeWire.
+pulseaudio = "0.3"
+memmap2 = "0.9"
+
+[build-dependencies]
+naga = { version = "29", features = ["wgsl-in", "spv-out"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
