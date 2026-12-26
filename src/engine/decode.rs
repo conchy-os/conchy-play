@@ -12,11 +12,11 @@ use rpv_core::{
 };
 use rpv_vkvideo::{DeviceContext, VkDecoder};
 
-use super::Track;
 use super::audio::{self, Feed};
 use super::shared::{Item, Picture, QUEUE, Shared};
 use super::skip;
 use super::subtitles;
+use super::{DecoderKind, Track};
 use crate::lang::tr;
 
 /// Формат определяется по содержимому, а не по расширению.
@@ -80,10 +80,31 @@ impl Software for rpv_av1sw::Decoder {
 
 enum Decoder {
     Gpu(Box<VkDecoder>),
+    #[cfg(feature = "intel-vaapi")]
+    Vaapi(Box<super::vaapi::Decoder>),
     Cpu(Box<dyn Software>),
 }
 
 impl Decoder {
+    fn kind(&self) -> DecoderKind {
+        match self {
+            Self::Gpu(_) => DecoderKind::Vulkan,
+            #[cfg(feature = "intel-vaapi")]
+            Self::Vaapi(_) => DecoderKind::Vaapi,
+            Self::Cpu(_) => DecoderKind::Cpu,
+        }
+    }
+
+    fn after_vulkan(info: &StreamInfo) -> Result<Self> {
+        #[cfg(feature = "intel-vaapi")]
+        if std::env::var_os("CONCHY_PLAY_SOFTWARE").is_none()
+            && let Some(d) = super::vaapi::Decoder::new(info)
+        {
+            return Ok(Self::Vaapi(d));
+        }
+        Self::software(info)
+    }
+
     fn software(info: &StreamInfo) -> Result<Self> {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8));
         let decoder: Box<dyn Software> = match &info.codec {
@@ -111,6 +132,8 @@ impl Decoder {
     fn send(&mut self, packet: &Packet) -> Result<()> {
         match self {
             Self::Gpu(d) => d.send(packet),
+            #[cfg(feature = "intel-vaapi")]
+            Self::Vaapi(d) => d.send(packet),
             Self::Cpu(d) => d.send(packet),
         }
     }
@@ -118,6 +141,8 @@ impl Decoder {
     fn finish(&mut self) -> Result<()> {
         match self {
             Self::Gpu(d) => d.finish(),
+            #[cfg(feature = "intel-vaapi")]
+            Self::Vaapi(d) => d.finish(),
             Self::Cpu(d) => d.finish(),
         }
     }
@@ -125,6 +150,8 @@ impl Decoder {
     fn flush(&mut self) {
         match self {
             Self::Gpu(d) => d.flush(),
+            #[cfg(feature = "intel-vaapi")]
+            Self::Vaapi(d) => d.flush(),
             Self::Cpu(d) => d.flush(),
         }
     }
@@ -138,6 +165,8 @@ impl Decoder {
     fn receive(&mut self) -> Result<Option<(i64, Picture)>> {
         Ok(match self {
             Self::Gpu(d) => d.receive()?.map(|f| (f.pts, Picture::Gpu(Box::new(f)))),
+            #[cfg(feature = "intel-vaapi")]
+            Self::Vaapi(d) => d.receive()?.map(|f| (f.pts, Picture::Cpu(Box::new(f)))),
             Self::Cpu(d) => d.receive()?.map(|f| (f.pts, Picture::Cpu(Box::new(f)))),
         })
     }
@@ -285,7 +314,7 @@ impl Opened {
         ((at + self.start).as_secs_f64() * base.den as f64 / base.num.max(1) as f64) as i64
     }
 
-    /// Работает до закрытия файла. Без `gpu` декодирует процессор.
+    /// Работает до закрытия файла. Для каждого потока сначала пробуем Vulkan Video.
     pub fn run(
         mut self,
         gpu: Option<Arc<DeviceContext>>,
@@ -294,10 +323,9 @@ impl Opened {
     ) -> Result<()> {
         let mut decoder = match gpu.and_then(|ctx| VkDecoder::new(&ctx, &self.info).ok()) {
             Some(d) => Decoder::Gpu(Box::new(d)),
-            None => Decoder::software(&self.info)?,
+            None => Decoder::after_vulkan(&self.info)?,
         };
-        let mut hardware = matches!(decoder, Decoder::Gpu(_));
-        shared.update(|s| s.status.hardware = hardware);
+        shared.update(|s| s.status.decoder = decoder.kind());
         let mut work = Work::default();
         loop {
             let task = {
@@ -364,33 +392,46 @@ impl Opened {
                     }
                 },
             };
-            match sent {
-                Ok(()) => {}
-                // Видеокарта не умеет именно такое видео: начинаем это место заново процессором.
-                Err(Error::Unsupported(_)) if hardware => {
-                    decoder = Decoder::software(&self.info)?;
-                    hardware = false;
-                    let at = shared.update(|s| {
-                        s.status.hardware = false;
-                        s.clock.now()
-                    });
-                    shared.seek(at);
+            // Некоторые драйверы узнают профиль только из первого пакета.
+            // Отказ возможен как при подаче пакета, так и при выдаче кадра.
+            let sent = match sent {
+                // Повреждённый пакет пропускаем, но забираем уже готовые кадры.
+                Err(e @ Error::Unsupported(_)) => Err(e),
+                Err(e) => {
+                    eprintln!("conchy-play: {e}");
+                    Ok(())
+                }
+                Ok(()) => Ok(()),
+            };
+            let decoded = sent.and_then(|()| {
+                while let Some((pts, picture)) = decoder.receive()? {
+                    let at = self.time(pts);
+                    if at + EDGE >= work.skip {
+                        if std::mem::take(&mut work.seeking) {
+                            decoder.aim(None);
+                        }
+                        work.ready.push_back(Item::Frame(at, picture));
+                    } else if std::mem::take(&mut work.preview) && at + NEAR < work.skip {
+                        work.ready.push_back(Item::Preview(picture));
+                    }
+                }
+                Ok(())
+            });
+            match decoded {
+                Err(Error::Unsupported(reason)) if decoder.kind() != DecoderKind::Cpu => {
+                    if std::env::var_os("CONCHY_PLAY_STATS").is_some() {
+                        eprintln!("conchy-play: {:?}: {reason}", decoder.kind());
+                    }
+                    decoder = match decoder {
+                        Decoder::Gpu(_) => Decoder::after_vulkan(&self.info)?,
+                        _ => Decoder::software(&self.info)?,
+                    };
+                    shared.update(|s| s.status.decoder = decoder.kind());
+                    shared.retry();
                     continue;
                 }
-                Err(e @ Error::Unsupported(_)) => return Err(e),
-                // Повреждённый кусок: пропускаем, дальше видео обычно читается.
-                Err(e) => eprintln!("conchy-play: {e}"),
-            }
-            while let Some((pts, picture)) = decoder.receive()? {
-                let at = self.time(pts);
-                if at + EDGE >= work.skip {
-                    if std::mem::take(&mut work.seeking) {
-                        decoder.aim(None);
-                    }
-                    work.ready.push_back(Item::Frame(at, picture));
-                } else if std::mem::take(&mut work.preview) && at + NEAR < work.skip {
-                    work.ready.push_back(Item::Preview(picture));
-                }
+                Err(e) => return Err(e),
+                Ok(()) => {}
             }
             if work.finished {
                 work.ready.push_back(Item::End);
@@ -563,7 +604,9 @@ mod tests {
         opened.audio = None;
         let gpu = std::env::var_os("CONCHY_PLAY_SOFTWARE")
             .is_none()
-            .then(|| Arc::new(DeviceContext::headless().unwrap()));
+            .then(DeviceContext::headless)
+            .and_then(|ctx| ctx.ok())
+            .map(Arc::new);
         let next = || {
             let mut state = shared.lock();
             loop {
@@ -580,6 +623,7 @@ mod tests {
             while let Item::Frame(at, picture) = next() {
                 frames.push((at, digest(&picture)));
             }
+            println!("декодер: {:?}", shared.lock().status.decoder);
             let mut random = 12345usize;
             let (mut quick, mut exact) = (Vec::new(), Vec::new());
             for _ in 0..60 {

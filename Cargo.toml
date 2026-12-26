@@ -61,3 +61,17 @@ tempfile = "3"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# Включено в пакете Conchy OS. Системные библиотеки загружаются только на Intel.
+[features]
+intel-vaapi = ["dep:bindgen", "dep:libloading"]
+
+[dependencies.libloading]
+version = "0.8"
+optional = true
+
+[build-dependencies.bindgen]
+version = "0.72"
+default-features = false
+features = ["runtime"]
+optional = true

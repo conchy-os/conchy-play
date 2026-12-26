@@ -12,6 +12,8 @@ mod shared;
 mod skip;
 mod software;
 mod subtitles;
+#[cfg(feature = "intel-vaapi")]
+mod vaapi;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -36,6 +38,15 @@ pub struct Track {
     pub label: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DecoderKind {
+    #[default]
+    Cpu,
+    Vulkan,
+    #[cfg(feature = "intel-vaapi")]
+    Vaapi,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Status {
     pub paused: bool,
@@ -44,8 +55,8 @@ pub struct Status {
     pub duration: Option<Duration>,
     /// Пропорции картинки; `None`, пока нет первого кадра.
     pub size: Option<(u32, u32)>,
-    /// Декодирует видеокарта, а не процессор.
-    pub hardware: bool,
+    /// Какой декодер работает сейчас.
+    pub decoder: DecoderKind,
     /// Есть звук, и его есть куда вывести.
     pub sound: bool,
     pub audio: Vec<Track>,

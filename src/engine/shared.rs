@@ -141,7 +141,17 @@ impl Shared {
     }
 
     pub fn seek(&self, to: Duration) {
+        self.restart(Some(to));
+    }
+
+    /// Повторяем с той же позиции. Новая перемотка пользователя важнее.
+    pub fn retry(&self) {
+        self.restart(None);
+    }
+
+    fn restart(&self, target: Option<Duration>) {
         self.update(|s| {
+            let to = target.or(s.seek).unwrap_or_else(|| s.clock.now());
             let to = s.status.duration.map_or(to, |d| to.min(d));
             s.seek = Some(to);
             s.generation += 1;
@@ -256,6 +266,21 @@ mod tests {
         assert!(!s.behind(Duration::from_secs(5)));
         s.set_paused(true);
         assert!(!s.behind(at));
+    }
+
+    #[test]
+    fn decoder_retry_preserves_pause_and_pending_seek() {
+        let s = shared();
+        s.set_paused(true);
+        s.seek(Duration::from_secs(5));
+        s.update(|s| {
+            s.queue.push_back(Item::End);
+            s.clock.set(Duration::from_secs(2), false);
+        });
+        s.retry();
+        let state = s.lock();
+        assert_eq!(state.seek, Some(Duration::from_secs(5)));
+        assert!(state.status.paused && state.first && state.queue.is_empty());
     }
 
     #[test]

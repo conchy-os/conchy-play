@@ -317,10 +317,11 @@ impl Drop for Player {
                 "показано {}, пропущено {}, {}",
                 s.shown,
                 s.dropped,
-                if s.hardware {
-                    "видеокарта"
-                } else {
-                    "процессор"
+                match s.decoder {
+                    super::DecoderKind::Cpu => "процессор",
+                    super::DecoderKind::Vulkan => "Vulkan Video",
+                    #[cfg(feature = "intel-vaapi")]
+                    super::DecoderKind::Vaapi => "Intel VA-API",
                 }
             );
         }
