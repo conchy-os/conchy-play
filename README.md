@@ -1,8 +1,22 @@
-# conchy-play
+# Conchy Play
 
-Быстрый плеер Conchy OS. Rust и GPUI, без GTK, Qt и mpv. Базовая сборка не требует FFmpeg.
-Тема, кнопки и иконки — компоненты `conchy-shell` (`crates/ui`), цвета берутся
-из `~/.config/conchy/theme.kdl` и меняются на лету.
+Смотрите видео, переключайте дорожки и подбирайте субтитры с клавиатуры. Нажмите **T**, чтобы выбрать звук и субтитры, или **PgDn**, чтобы открыть следующий ролик в папке.
+
+[Conchy OS](https://github.com/conchy-os/conchy-os) · [Файлы](https://github.com/conchy-os/conchy-files) · [Обои](https://github.com/conchy-os/conchy-wallpaper) · [Оболочка](https://github.com/conchy-os/conchy-shell)
+
+![Сцена Meridian из демонстрационного ролика Conchy Wallpaper на паузе](docs/media/play.jpg)
+
+## Запуск
+
+```sh
+conchy-play фильм.mkv
+```
+
+[Ролик со скриншота](https://github.com/conchy-os/conchy-wallpaper/blob/main/docs/Conchy.mp4) показывает 13 сцен для рабочего стола. В базовой сборке плеера используются декодеры [rpv](https://github.com/conchy-os/rpv).
+
+Интерфейс на Rust и GPUI использует компоненты Conchy Shell и подхватывает цвета из `~/.config/conchy/theme.kdl`.
+
+[Клавиши](#клавиши) · [Форматы](#форматы) · [Сборка](#сборка)
 
 ## Сборка
 
